@@ -19,10 +19,7 @@ export class RecipientsService {
       const term = `%${query.search}%`;
       builder.where((q) => q.whereILike('name', term).orWhereILike('externalId', term));
     }
-    const { results, total } = await builder.page(
-      Math.floor(query.offset / query.limit),
-      query.limit,
-    );
+    const { results, total } = await builder.range(query.offset, query.offset + query.limit - 1);
     return { items: results, total, limit: query.limit, offset: query.offset };
   }
 
