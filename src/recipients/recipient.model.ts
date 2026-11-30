@@ -32,7 +32,7 @@ export class Recipient extends Model {
       preferences: {
         relation: Model.HasManyRelation,
         modelClass: RecipientPreference,
-        join: { from: 'recipients.id', to: 'recipient_preferences.recipient_id' },
+        join: { from: 'recipients.id', to: 'recipient_preferences.recipientId' },
       },
     };
   }
