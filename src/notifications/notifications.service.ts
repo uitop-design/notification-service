@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import type { PartialModelObject } from 'objection';
 import type { Channel } from '../channels/channel';
 import { AppError } from '../common/app-error';
 import type { Page } from '../common/pagination';
+import { stableHash } from '../common/stable-hash';
 import { DeliveryQueue } from '../delivery/delivery.queue';
 import { quietHoursDelayMs } from '../recipients/quiet-hours';
 import type { Recipient } from '../recipients/recipient.model';
@@ -17,23 +17,6 @@ import type { CreateNotificationInput, ListNotificationsQuery } from './notifica
 export interface CreateNotificationsResult {
   replayed: boolean;
   notifications: Notification[];
-}
-
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([k, v]) => [k, canonical(v)]);
-    return Object.fromEntries(entries);
-  }
-  return value;
-}
-
-function requestHash(input: CreateNotificationInput): string {
-  return createHash('sha256')
-    .update(JSON.stringify(canonical(input)))
-    .digest('hex');
 }
 
 /** Webhooks are machine-to-machine, so quiet hours only hold back email and SMS. */
@@ -54,9 +37,9 @@ export class NotificationsService {
     input: CreateNotificationInput,
     idempotencyKey?: string,
   ): Promise<CreateNotificationsResult> {
-    const hash = requestHash(input);
+    const requestHash = stableHash(input);
     if (idempotencyKey) {
-      const lookup = await this.idempotency.lookup(idempotencyKey, hash);
+      const lookup = await this.idempotency.lookup(idempotencyKey, requestHash);
       if (lookup.kind === 'replay') {
         return { replayed: true, notifications: await this.findMany(lookup.notificationIds) };
       }
@@ -70,7 +53,7 @@ export class NotificationsService {
     );
 
     const created = await Notification.transaction(async (trx) => {
-      if (idempotencyKey && !(await this.idempotency.claim(trx, idempotencyKey, hash))) {
+      if (idempotencyKey && !(await this.idempotency.claim(trx, idempotencyKey, requestHash))) {
         return null;
       }
       const inserted = await Notification.query(trx).insert(rows).returning('*');
